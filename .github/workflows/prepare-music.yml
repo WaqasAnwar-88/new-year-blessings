@@ -30,25 +30,27 @@ jobs:
           set -euo pipefail
           curl --fail --location --retry 4 --retry-delay 2 --connect-timeout 30 "$SOURCE_URL" --output /tmp/source-music.mp3
           test -s /tmp/source-music.mp3
-          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 /tmp/source-music.mp3
+          SOURCE_DURATION="$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 /tmp/source-music.mp3)"
+          echo "Original soundtrack duration: ${SOURCE_DURATION}s"
+          awk -v d="$SOURCE_DURATION" 'BEGIN { exit !(d >= 125) }' || {
+            echo "The original soundtrack must be at least 125 seconds long for the selected loop."
+            exit 1
+          }
 
-      - name: Trim from five seconds and add smooth fades
+      - name: Create a short seamless loop from the five-second mark
         run: |
           set -euo pipefail
           mkdir -p public-assets
-          SOURCE_DURATION="$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 /tmp/source-music.mp3)"
-          TRIMMED_DURATION="$(awk -v d="$SOURCE_DURATION" 'BEGIN { printf "%.3f", d - 5 }')"
-          FADE_OUT_START="$(awk -v d="$TRIMMED_DURATION" 'BEGIN { printf "%.3f", d - 3 }')"
-          if awk -v d="$TRIMMED_DURATION" 'BEGIN { exit !(d > 8) }'; then :; else
-            echo "The soundtrack is too short after removing the first five seconds."
-            exit 1
-          fi
+          # Work with a 120-second excerpt beginning at source time 00:05.
+          # Three identical copies let FFmpeg crossfade both loop joins; cropping
+          # between the midpoints of those joins makes the output's ends match.
           ffmpeg -hide_banner -y -i /tmp/source-music.mp3 \
-            -map 0:a:0 -vn -map_metadata -1 \
-            -af "atrim=start=5,asetpts=PTS-STARTPTS,afade=t=in:st=0:d=2:curve=hsin,afade=t=out:st=${FADE_OUT_START}:d=3:curve=hsin" \
-            -c:a libmp3lame -b:a 112k -ar 44100 -ac 2 \
+            -filter_complex "[0:a:0]atrim=start=5:duration=120,asetpts=PTS-STARTPTS,asplit=3[a][b][c];[a][b]acrossfade=d=4:c1=tri:c2=tri[ab];[ab][c]acrossfade=d=4:c1=tri:c2=tri[loop];[loop]atrim=start=118:duration=116,asetpts=PTS-STARTPTS[out]" \
+            -map "[out]" -vn -map_metadata -1 \
+            -c:a libmp3lame -b:a 96k -ar 44100 -ac 2 \
+            -metadata title="New Year Background Music - Seamless Loop" \
             public-assets/background.mp3
-          echo "Processed file:"
+          echo "Optimized loop:"
           ls -lh public-assets/background.mp3
           ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 public-assets/background.mp3
 
@@ -59,9 +61,9 @@ jobs:
         run: |
           set -euo pipefail
           TAG="background-music-v1"
-          NOTES="Trimmed to start at 00:05. Encoded with a 2-second smooth fade-in and 3-second smooth fade-out for natural looping. Optimized MP3 at 112 kbps."
+          NOTES="A compact 116-second loop, trimmed from the original soundtrack beginning at 00:05. Its loop boundary is blended with a 4-second crossfade and the website fades playback in gently. Encoded as a lightweight 96 kbps stereo MP3."
           if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" public-assets/background.mp3 --repo "$GH_REPO" --clobber
           else
-            gh release create "$TAG" public-assets/background.mp3 --repo "$GH_REPO" --title "Soft-looping New Year background music" --notes "$NOTES"
+            gh release create "$TAG" public-assets/background.mp3 --repo "$GH_REPO" --title "Smooth looping New Year background music" --notes "$NOTES"
           fi
