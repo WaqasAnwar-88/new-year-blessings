@@ -1,4 +1,4 @@
-name: Prepare trimmed looping background music
+name: Prepare full-length original background music
 
 on:
   push:
@@ -23,47 +23,62 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
-      - name: Download original soundtrack
+      - name: Download and verify the complete original soundtrack
         env:
           SOURCE_URL: "https://www.dropbox.com/scl/fi/2l0aavod95yzfpaeyw61t/Best-New-Year-s-Eve-2026-Music-Happy-New-Year-2026-Background-Music.mp3?rlkey=awi3qh62ic8ht9h152qq8trrw&dl=1"
         run: |
           set -euo pipefail
           curl --fail --location --retry 4 --retry-delay 2 --connect-timeout 30 "$SOURCE_URL" --output /tmp/source-music.mp3
           test -s /tmp/source-music.mp3
+          SOURCE_BYTES="$(stat -c%s /tmp/source-music.mp3)"
           SOURCE_DURATION="$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 /tmp/source-music.mp3)"
+          echo "Original soundtrack size: ${SOURCE_BYTES} bytes"
           echo "Original soundtrack duration: ${SOURCE_DURATION}s"
-          awk -v d="$SOURCE_DURATION" 'BEGIN { exit !(d >= 125) }' || {
-            echo "The original soundtrack must be at least 125 seconds long for the selected loop."
+          test "$SOURCE_BYTES" -gt 5000000
+          awk -v d="$SOURCE_DURATION" 'BEGIN { exit !(d >= 3600) }' || {
+            echo "The source does not look like the expected full-length soundtrack (about 67 minutes)."
             exit 1
           }
 
-      - name: Create a short seamless loop from the five-second mark
+      - name: Build a full-length seamless loop (no excerpt or 00:05 skip)
         run: |
           set -euo pipefail
           mkdir -p public-assets
-          # Work with a 120-second excerpt beginning at source time 00:05.
-          # Three identical copies let FFmpeg crossfade both loop joins; cropping
-          # between the midpoints of those joins makes the output's ends match.
-          ffmpeg -hide_banner -y -i /tmp/source-music.mp3 \
-            -filter_complex "[0:a:0]atrim=start=5:duration=120,asetpts=PTS-STARTPTS,asplit=3[a][b][c];[a][b]acrossfade=d=4:c1=tri:c2=tri[ab];[ab][c]acrossfade=d=4:c1=tri:c2=tri[loop];[loop]atrim=start=118:duration=116,asetpts=PTS-STARTPTS[out]" \
-            -map "[out]" -vn -map_metadata -1 \
-            -c:a libmp3lame -b:a 96k -ar 44100 -ac 2 \
-            -metadata title="New Year Background Music - Seamless Loop" \
-            public-assets/background.mp3
-          echo "Optimized loop:"
-          ls -lh public-assets/background.mp3
-          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 public-assets/background.mp3
+          SOURCE_DURATION="$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 /tmp/source-music.mp3)"
+          LOOP_START="$(awk -v d="$SOURCE_DURATION" 'BEGIN { printf "%.6f", d - 2 }')"
+          LOOP_DURATION="$(awk -v d="$SOURCE_DURATION" 'BEGIN { printf "%.6f", d - 4 }')"
 
-      - name: Publish processed soundtrack
+          # Blend the last four seconds of each copy into the first four seconds
+          # of the next copy. Taking the middle of two identical joins produces
+          # one complete, cyclic version of the entire recording. No opening
+          # section is skipped and no short excerpt is selected.
+          ffmpeg -hide_banner -y -i /tmp/source-music.mp3 \
+            -filter_complex "[0:a:0]asplit=3[a][b][c];[a][b]acrossfade=d=4:c1=qsin:c2=qsin[ab];[ab][c]acrossfade=d=4:c1=qsin:c2=qsin[loop];[loop]atrim=start=${LOOP_START}:duration=${LOOP_DURATION},asetpts=PTS-STARTPTS[out]" \
+            -map "[out]" -vn -map_metadata -1 \
+            -c:a libmp3lame -b:a 128k -ar 44100 -ac 2 -write_xing 1 \
+            -metadata title="New Year Background Music - Full Original Soundtrack" \
+            -metadata comment="Full-length original recording; 4-second equal-power seamless loop; no short excerpt." \
+            public-assets/background.mp3
+
+          echo "Optimized full-length loop:"
+          ls -lh public-assets/background.mp3
+          OUTPUT_DURATION="$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 public-assets/background.mp3)"
+          echo "Processed duration: ${OUTPUT_DURATION}s"
+          awk -v d="$OUTPUT_DURATION" 'BEGIN { exit !(d >= 3500) }' || {
+            echo "The processed soundtrack is unexpectedly short."
+            exit 1
+          }
+
+      - name: Publish the full original soundtrack
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          TAG="background-music-v1"
-          NOTES="A compact 116-second loop, trimmed from the original soundtrack beginning at 00:05. Its loop boundary is blended with a 4-second crossfade and the website fades playback in gently. Encoded as a lightweight 96 kbps stereo MP3."
+          TAG="background-music-v2"
+          NOTES="Full-length original New Year soundtrack (no five-second skip and no short excerpt). Re-encoded as 128 kbps stereo MP3 for web streaming, with a 4-second equal-power crossfade at the loop boundary. The website fades playback in after the visitor opens the gift."
           if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" public-assets/background.mp3 --repo "$GH_REPO" --clobber
           else
-            gh release create "$TAG" public-assets/background.mp3 --repo "$GH_REPO" --title "Smooth looping New Year background music" --notes "$NOTES"
+            gh release create "$TAG" public-assets/background.mp3 --repo "$GH_REPO" --title "Full Original New Year Soundtrack - Seamless Loop" --notes "$NOTES"
           fi
