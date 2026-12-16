@@ -1,0 +1,67 @@
+name: Prepare trimmed looping background music
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - ".github/workflows/prepare-music.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prepare-music:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out website
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Download original soundtrack
+        env:
+          SOURCE_URL: "https://www.dropbox.com/scl/fi/2l0aavod95yzfpaeyw61t/Best-New-Year-s-Eve-2026-Music-Happy-New-Year-2026-Background-Music.mp3?rlkey=awi3qh62ic8ht9h152qq8trrw&dl=1"
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 4 --retry-delay 2 --connect-timeout 30 "$SOURCE_URL" --output /tmp/source-music.mp3
+          test -s /tmp/source-music.mp3
+          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 /tmp/source-music.mp3
+
+      - name: Trim from five seconds and add smooth fades
+        run: |
+          set -euo pipefail
+          mkdir -p public-assets
+          SOURCE_DURATION="$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 /tmp/source-music.mp3)"
+          TRIMMED_DURATION="$(awk -v d="$SOURCE_DURATION" 'BEGIN { printf "%.3f", d - 5 }')"
+          FADE_OUT_START="$(awk -v d="$TRIMMED_DURATION" 'BEGIN { printf "%.3f", d - 3 }')"
+          if awk -v d="$TRIMMED_DURATION" 'BEGIN { exit !(d > 8) }'; then :; else
+            echo "The soundtrack is too short after removing the first five seconds."
+            exit 1
+          fi
+          ffmpeg -hide_banner -y -i /tmp/source-music.mp3 \
+            -map 0:a:0 -vn -map_metadata -1 \
+            -af "atrim=start=5,asetpts=PTS-STARTPTS,afade=t=in:st=0:d=2:curve=hsin,afade=t=out:st=${FADE_OUT_START}:d=3:curve=hsin" \
+            -c:a libmp3lame -b:a 112k -ar 44100 -ac 2 \
+            public-assets/background.mp3
+          echo "Processed file:"
+          ls -lh public-assets/background.mp3
+          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 public-assets/background.mp3
+
+      - name: Publish processed soundtrack
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="background-music-v1"
+          NOTES="Trimmed to start at 00:05. Encoded with a 2-second smooth fade-in and 3-second smooth fade-out for natural looping. Optimized MP3 at 112 kbps."
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" public-assets/background.mp3 --repo "$GH_REPO" --clobber
+          else
+            gh release create "$TAG" public-assets/background.mp3 --repo "$GH_REPO" --title "Soft-looping New Year background music" --notes "$NOTES"
+          fi
