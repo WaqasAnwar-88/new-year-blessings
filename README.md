@@ -4,15 +4,24 @@ A standalone, mobile-friendly New Year greeting page with duas, Urdu blessings, 
 
 ## Music
 
-The page starts the existing soundtrack at the **00:05** mark when the visitor opens the gift, so the first five seconds are skipped during playback.
+The website uses the **complete original New Year soundtrack**. The current processing does not skip the first five seconds or reduce the recording to a short excerpt.
 
-The page seeks to the 00:05 mark when playback starts, so visitors skip the first five seconds. To produce a physically trimmed MP3, download the original soundtrack referenced in `index.html`, place it beside this README as `source-music.mp3`, install FFmpeg, then run `crop-music.bat`. It creates `assets/background.mp3` by removing the opening five seconds and re-encoding at 96 kbps. To use that local file, upload `assets/background.mp3` to this repository and change the `<source>` in `index.html` to `assets/background.mp3`. The original source MP3 is about 163 MB and should not be committed.
+GitHub Actions downloads the source MP3 from the URL stored in `.github/workflows/prepare-music.yml`, then:
+
+- keeps the full-length recording (about 67 minutes);
+- creates a 4-second equal-power crossfade at the loop boundary so playback can repeat smoothly;
+- re-encodes it as a 128 kbps stereo MP3 for a substantially smaller web asset;
+- publishes the result as the `background-music-v2` GitHub Release asset.
+
+The page requests audio metadata early rather than eagerly downloading the entire long recording, then starts playback from the gift-opening tap and fades the volume in smoothly. Browsers may require that user interaction before audio can play.
+
+To create the same full-length looping file locally, place the original recording beside this README as `source-music.mp3`, install FFmpeg, and run `crop-music.bat`. The output is saved to `assets\background.mp3`.
 
 ## Publish with GitHub Pages
 
 1. Open **Settings → Pages** in this repository.
-2. Under **Build and deployment → Source**, select **GitHub Actions**. The repository includes `.github/workflows/deploy.yml` to publish the root of `main` automatically.
-4. After the Pages deployment succeeds, the site should be available at:
+2. Under **Build and deployment → Source**, select **GitHub Actions**. The repository includes a deployment workflow to publish the root of `main` automatically.
+3. After the Pages deployment succeeds, the site should be available at:
 
    `https://waqasanwar-88.github.io/new-year-blessings/`
 
