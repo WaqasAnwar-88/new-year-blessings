@@ -24,7 +24,7 @@ function startFireworks(){const canvas=$('fireworks'),ctx2=canvas.getContext('2d
 
 function prepareMusic(){const audio=$('bgMusic');if(!audio)return;audio.preload='auto';audio.load()}
 prepareMusic();
-function startMusic(){const audio=$('bgMusic');if(!audio)return;audio.volume=.55;if(audio.ended)audio.currentTime=0;const play=audio.play();if(play&&typeof play.catch==='function')play.catch(()=>{/* Playback must be initiated by the gift-opening tap. */})}
+function startMusic(){const audio=$('bgMusic');if(!audio)return;audio.volume=0;const play=audio.play();Promise.resolve(play).then(()=>{const began=performance.now(),duration=1800;const fade=now=>{if(audio.paused)return;const p=Math.min(1,(now-began)/duration),eased=p*p*(3-2*p);audio.volume=.55*eased;if(p<1)requestAnimationFrame(fade)};requestAnimationFrame(fade)}).catch(()=>{/* Playback must be initiated by the gift-opening tap. */})}
 function openGift(){if(opened)return;opened=true;['surprise','personal'].forEach(id=>$(id).classList.remove('hidden'));$('open').textContent='💖 Your New Year surprise is open';$('open').disabled=true;burst();startMusic();setTimeout(()=>$('surprise').scrollIntoView({behavior:'smooth'}),350)}$('open').addEventListener('click',openGift);
 $('theme').onclick=()=>{theme=(theme+1)%palettes.length;let r=document.documentElement;r.style.setProperty('--gold',palettes[theme][0]);r.style.setProperty('--pink',palettes[theme][1]);r.style.setProperty('--mint',palettes[theme][2]);say(['Golden Celebration','Soft Garden','Rose Glow','Winter Starlight'][theme])};
 $('poem').onclick=()=>{let p=poems[Math.floor(Math.random()*poems.length)];$('pe').innerHTML=p[0];$('pu').textContent=p[1];burst()};
